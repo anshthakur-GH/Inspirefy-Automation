@@ -1,0 +1,69 @@
+{
+  "discovery": {
+    "queries_per_run": 10,
+    "results_per_query": 25,
+    "language": "en",
+    "min_views": 50000,
+    "min_minutes": 4,
+    "max_minutes": 180,
+    "max_per_channel": 2,
+    "queries": [
+      "motivational speech",
+      "discipline motivation speech",
+      "podcast life advice mindset",
+      "best commencement speech",
+      "never give up speech",
+      "overcoming failure story interview",
+      "self improvement podcast habits",
+      "TED talk motivation",
+      "how to stop procrastinating talk",
+      "success mindset interview",
+      "powerful life lessons speech",
+      "self confidence speech",
+      "finding your purpose talk",
+      "athlete mindset interview",
+      "entrepreneur hard work interview",
+      "stoic wisdom talk",
+      "David Goggins interview",
+      "Jim Rohn seminar",
+      "Les Brown speech",
+      "Eric Thomas speech",
+      "Simon Sinek talk",
+      "Admiral McRaven speech",
+      "Jocko Willink discipline",
+      "Denzel Washington speech",
+      "Kobe Bryant mindset interview",
+      "Steve Jobs speech",
+      "Tony Robbins talk",
+      "Mel Robbins advice",
+      "Jordan Peterson life advice",
+      "Naval Ravikant wisdom"
+    ]
+  },
+  "clips": {
+    "count": 5,
+    "min_seconds": 5,
+    "max_seconds": 60,
+    "min_score": 70,
+    "max_per_theme": 2
+  },
+  "schedule": {
+    "timezone": "America/New_York",
+    "window_start_hour": 8,
+    "window_end_hour": 23,
+    "gap_hours": 4,
+    "max_per_day": 3
+  },
+  "youtube": {
+    "channel_id": "",
+    "category_id": "22",
+    "footer": "Daily motivation, discipline and mindset.",
+    "hashtags": ["#motivation", "#mindset", "#shorts"],
+    "tags": ["motivation", "motivational speech", "mindset", "discipline", "self improvement", "inspiration", "success", "life advice"]
+  },
+  "instagram": {
+    "username": "",
+    "footer": "Follow for daily motivation.",
+    "hashtags": ["#motivation", "#mindset", "#discipline", "#selfimprovement", "#inspiration", "#success", "#reels"]
+  }
+}

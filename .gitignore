@@ -1,0 +1,21 @@
+# credentials - never commit
+.env
+.env.*
+secrets/
+client_secret*.json
+*token*.json
+# generated / local
+work/
+data/
+*.mp4
+*.mkv
+*.webm
+*.mp3
+*.m4a
+*.wav
+# python
+.venv/
+venv/
+__pycache__/
+*.pyc
+.DS_Store

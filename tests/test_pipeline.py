@@ -1,0 +1,147 @@
+import copy
+import unittest
+from datetime import datetime, timedelta, timezone
+from unittest import mock
+from zoneinfo import ZoneInfo
+
+from inspirefy import discover, instagram, picker, render, schedule, youtube
+
+NOW = datetime(2026, 1, 5, 15, 0, tzinfo=timezone.utc)  # Monday 10:00 in New York
+GOOD = {"hook": 9, "value": 8, "standalone": 9, "emotion": 8, "quotable": 8, "payoff": 8}
+
+
+def sentences(n=20, length=4.0):
+    return [{"id": i, "start": i * 5.0, "end": i * 5.0 + length, "text": f"Sentence {i}."} for i in range(n)]
+
+
+def answer(first, last, theme="discipline", **ratings):
+    return {"first": first, "last": last, "theme": theme, "title": f"Clip {first}", "hook_text": "Read this",
+            "ratings": {**GOOD, **ratings}}
+
+
+class Picker(unittest.TestCase):
+    def test_sentences_split_on_punctuation_and_pause(self):
+        w = lambda t, s: {"word": t, "start": s, "end": s + 0.3}
+        got = picker.build_sentences([w("Dr.", 0), w("King", .4), w("spoke.", .8), w("We", 1.2), w("listened", 1.6), w("Then", 5)])
+        self.assertEqual([s["text"] for s in got], ["Dr. King spoke.", "We listened", "Then"])
+
+    def test_good_clip_covers_whole_sentences(self):
+        clip, why = picker.judge(answer(2, 4), sentences())
+        self.assertIsNone(why)
+        self.assertLessEqual(clip["start"], 10.0)
+        self.assertGreaterEqual(clip["end"], 24.0)
+
+    def test_rules_reject(self):
+        for raw, expect in [
+            (answer(0, 0), "outside"), (answer(0, 15), "outside"), (answer(2, 4, hook=5), "hook"),
+            (answer(2, 4, standalone=6), "standalone"), (answer(2, 40), "range"), ({"first": 1}, "incomplete"),
+            (answer(2, 4, value=2, emotion=2, quotable=2), "score"),
+        ]:
+            clip, why = picker.judge(raw, sentences())
+            self.assertIsNone(clip)
+            self.assertIn(expect, why)
+
+    def test_no_overlap_and_theme_variety(self):
+        kept, dropped = picker.choose(
+            [answer(0, 1), answer(1, 2, hook=10), answer(4, 5), answer(7, 8), answer(10, 11, theme="purpose")], sentences())
+        self.assertEqual({c["title"] for c in kept}, {"Clip 1", "Clip 4", "Clip 10"})
+        self.assertEqual(len(dropped), 2)
+
+    def test_windows_cover_long_video(self):
+        s = sentences(1500)
+        parts = picker.windows(s)
+        self.assertGreater(len(parts), 1)
+        self.assertEqual({x["id"] for p in parts for x in p}, set(range(1500)))
+
+
+class Render(unittest.TestCase):
+    def test_captions_only_contain_the_clip(self):
+        words = [{"word": f"w{i}", "start": i * .5, "end": i * .5 + .4} for i in range(20)]
+        chunks = render.caption_chunks(words, 2.0, 5.0)
+        self.assertEqual([w[2] for c in chunks for w in c], [f"w{i}" for i in range(4, 10)])
+        self.assertTrue(all(len(c) <= 4 for c in chunks))
+
+    def test_whole_hook_is_shown(self):
+        ass = render.build_ass([], 0, 10, "Nobody is coming to save you from your life", 607)
+        self.assertIn("LIFE", ass)
+
+
+class Schedule(unittest.TestCase):
+    def test_gap_hours_and_daily_cap(self):
+        taken = []
+        for _ in range(12):
+            taken.append(schedule.next_slot(taken, NOW))
+        local = [t.astimezone(ZoneInfo(schedule.CFG["timezone"])) for t in taken]
+        self.assertTrue(all(b - a >= timedelta(hours=4) for a, b in zip(taken, taken[1:])))
+        self.assertTrue(all(8 <= t.hour < 23 for t in local))
+        self.assertLessEqual(max([t.date() for t in local].count(d) for d in {t.date() for t in local}), 3)
+
+
+def item(slot, **ig):
+    return {"id": slot, "file": "x/clip.mp4", "title": slot, "caption": "c", "slot": slot,
+            "youtube": {"status": "pending"}, "instagram": ig or {"status": "pending"}}
+
+
+class Posting(unittest.TestCase):
+    def test_instagram_waits_for_slot_and_gap(self):
+        early = item((NOW - timedelta(hours=1)).isoformat())
+        late = item((NOW + timedelta(hours=1)).isoformat())
+        self.assertIs(instagram.next_due([late, early], NOW), early)
+        self.assertIsNone(instagram.next_due([late], NOW))
+        recent = item((NOW - timedelta(hours=2)).isoformat(), status="done", at=(NOW - timedelta(hours=1)).isoformat())
+        self.assertIsNone(instagram.next_due([recent, early], NOW))
+
+    def test_preview_never_touches_the_network(self):
+        q = [item((NOW - timedelta(days=1)).isoformat())]
+        with mock.patch.object(schedule, "load", return_value=q), \
+                mock.patch.object(youtube, "client", side_effect=AssertionError), \
+                mock.patch.object(instagram, "_call", side_effect=AssertionError):
+            youtube.post()
+            instagram.post()
+
+    def test_instagram_crash_after_publish_does_not_repost(self):
+        q = [item(NOW.isoformat(), status="publishing", container="C1")]
+        calls = []
+
+        def call(method, url, **kw):
+            calls.append(url)
+            return {"status_code": "PUBLISHED"}
+        with mock.patch.object(schedule, "load", return_value=q), mock.patch.object(schedule, "save"), \
+                mock.patch.object(instagram, "check_account"), mock.patch.object(instagram, "_call", side_effect=call):
+            instagram.post(confirm=True)
+        self.assertEqual(q[0]["instagram"]["status"], "done")
+        self.assertFalse(any("media_publish" in u for u in calls))
+
+    def test_wrong_youtube_channel_is_refused(self):
+        cfg = copy.deepcopy(youtube.SETTINGS)
+        cfg["youtube"]["channel_id"] = "INSPIREFY"
+        with mock.patch.object(youtube, "SETTINGS", cfg), \
+                mock.patch.object(youtube, "whoami", return_value={"id": "OTHER", "title": "Other"}):
+            with self.assertRaisesRegex(RuntimeError, "wrong channel"):
+                youtube.check_channel(None)
+
+
+class Discover(unittest.TestCase):
+    def video(self, **kw):
+        return {"title": "Discipline speech", "description": "", "tags": [], "seconds": 900, "views": 100000,
+                "category": "22", "language": "en", "likes": 100, "comments": 5, "subscribers": 1000,
+                "channel_id": "a", "published_at": "2020-01-01T00:00:00Z", **kw}
+
+    def test_filters(self):
+        self.assertTrue(discover.is_usable(self.video()))
+        for bad in ({"title": "Motivational music playlist"}, {"seconds": 60}, {"views": 10},
+                    {"category": "10"}, {"language": "es"}, {"title": "Cooking pasta"}):
+            self.assertFalse(discover.is_usable(self.video(**bad)), bad)
+
+    def test_channel_cap_and_order(self):
+        got = discover.rank([self.video(views=v) for v in (10**5, 10**6, 10**7)], NOW)
+        self.assertEqual(len(got), 2)
+        self.assertGreaterEqual(got[0]["score"], got[1]["score"])
+
+    def test_queries_rotate_through_everything(self):
+        q = list(range(30))
+        self.assertEqual({x for d in range(3) for x in discover.todays_queries(q, 10, d)}, set(q))
+
+
+if __name__ == "__main__":
+    unittest.main()

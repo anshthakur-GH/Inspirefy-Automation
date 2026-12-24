@@ -1,0 +1,10 @@
+yt-dlp>=2024.1.1
+faster-whisper>=1.0.0
+av>=13,<14  # faster-whisper 1.2.1 breaks on newer releases
+google-api-python-client>=2.150.0
+google-auth-oauthlib>=1.2.0
+requests>=2.31
+python-dotenv>=1.0
+langdetect>=1.0.9
+tzdata>=2024.1
+indic-transliteration>=2.3.0  # Hindi speech -> Latin-script captions
