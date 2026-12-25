@@ -3,22 +3,33 @@ import os
 import re
 import shutil
 import sys
+from datetime import date
 from pathlib import Path
 
-from .config import WORK, env, read_json, write_json
+from .config import ROOT, WORK, env, media_folder, read_json, relative, slug, write_json
+
+
+def _existing(vid: str):
+    """Meta of an already downloaded video, so it is never fetched twice."""
+    meta = read_json(WORK / vid / "meta.json")
+    return meta if meta and (ROOT / meta["file"]).is_file() else None
 
 
 def fetch(url: str) -> str:
-    """Download a URL (or copy in a local file). Returns the video id."""
+    """Download a URL (or copy in a local file) into today's `original` folder.
+
+    Returns the video id. The day is saved with the video, so its clips land
+    in the same dated folder even if they are rendered later.
+    """
+    day = date.today().isoformat()
     local = Path(url)
     if local.is_file():
         vid = re.sub(r"[^\w-]+", "-", local.stem).strip("-") or "local"
-        folder = WORK / vid
-        folder.mkdir(parents=True, exist_ok=True)
-        dest = folder / f"source{local.suffix}"
-        if not dest.exists():
+        if not _existing(vid):
+            dest = media_folder(day, "original") / f"{vid}{local.suffix}"
             shutil.copy2(local, dest)
-        write_json(folder / "meta.json", {"video_id": vid, "file": dest.name, "url": "", "title": local.stem, "channel": ""})
+            write_json(WORK / vid / "meta.json", {
+                "video_id": vid, "day": day, "file": relative(dest), "url": "", "title": local.stem, "channel": ""})
         return vid
 
     import yt_dlp
@@ -26,22 +37,24 @@ def fetch(url: str) -> str:
     with yt_dlp.YoutubeDL(opts) as ydl:
         info = ydl.extract_info(url, download=False)
     vid = re.sub(r"[^\w-]", "_", info["id"])
-    folder = WORK / vid
-    folder.mkdir(parents=True, exist_ok=True)
-    if not (folder / "source.mp4").exists():
-        print(f"[fetch] downloading {info.get('title')}")
-        opts.update({
-            "format": "bestvideo[height<=1080][ext=mp4]+bestaudio[ext=m4a]/best[height<=1080][ext=mp4]/best",
-            "outtmpl": str(folder / "source.%(ext)s"),
-            "merge_output_format": "mp4",
-        })
-        with yt_dlp.YoutubeDL(opts) as ydl:
-            ydl.download([url])
-    media = next((p for p in folder.glob("source.*") if p.suffix in (".mp4", ".mkv", ".webm")), None)
+    if _existing(vid):
+        print("[fetch] already downloaded")
+        return vid
+    print(f"[fetch] downloading {info.get('title')}")
+    folder = media_folder(day, "original")
+    name = f"{slug(info.get('title') or '')}_{vid}"
+    opts.update({
+        "format": "bestvideo[height<=1080][ext=mp4]+bestaudio[ext=m4a]/best[height<=1080][ext=mp4]/best",
+        "outtmpl": str(folder / f"{name}.%(ext)s"),
+        "merge_output_format": "mp4",
+    })
+    with yt_dlp.YoutubeDL(opts) as ydl:
+        ydl.download([url])
+    media = next((p for p in (folder / f"{name}{ext}" for ext in (".mp4", ".mkv", ".webm")) if p.exists()), None)
     if media is None:
         raise RuntimeError(f"download produced no video file in {folder}")
-    write_json(folder / "meta.json", {
-        "video_id": vid, "file": media.name, "url": info.get("webpage_url") or url,
+    write_json(WORK / vid / "meta.json", {
+        "video_id": vid, "day": day, "file": relative(media), "url": info.get("webpage_url") or url,
         "title": info.get("title") or "", "channel": info.get("channel") or info.get("uploader") or "",
         "license": info.get("license") or "",
     })
@@ -77,7 +90,7 @@ def transcribe(vid: str, language=None) -> list:
     words = read_json(cache)
     if words:
         return words
-    media = str(folder / read_json(folder / "meta.json")["file"])
+    media = str(ROOT / read_json(folder / "meta.json")["file"])
     device = env("WHISPER_DEVICE", "auto")
     if device == "auto":
         _add_cuda_dlls()

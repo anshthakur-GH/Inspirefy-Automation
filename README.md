@@ -61,12 +61,23 @@ This posts nothing. Uploads are refused if the login belongs to a different chan
 python -m inspirefy discover
 python -m inspirefy fetch "https://www.youtube.com/watch?v=VIDEO_ID"
 python -m inspirefy pick VIDEO_ID
-python -m inspirefy render VIDEO_ID        # watch work/VIDEO_ID/clips before going on
+python -m inspirefy render VIDEO_ID        # watch the clips before going on
 python -m inspirefy queue VIDEO_ID
 python -m inspirefy post youtube           # preview
 python -m inspirefy post youtube --confirm
 python -m inspirefy status
 ```
+
+Videos are saved by the date they were downloaded:
+
+```
+clips_generated/
+  2026-12-25/
+    original/    the downloaded source videos
+    clips/       the rendered clips
+```
+
+File names end with the YouTube video ID, so clips can be matched to their source. Transcripts and picks are kept in `work/VIDEO_ID/`. None of this is committed.
 
 Working with Claude Code? Follow [docs/DAILY_WORKFLOW.md](docs/DAILY_WORKFLOW.md).
 

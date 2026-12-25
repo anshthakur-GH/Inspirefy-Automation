@@ -55,14 +55,14 @@
     "max_per_day": 3
   },
   "youtube": {
-    "channel_id": "",
+    "channel_id": "UCmpLoVe7Nc_uyQn5-CZNKMg",
     "category_id": "22",
     "footer": "Daily motivation, discipline and mindset.",
     "hashtags": ["#motivation", "#mindset", "#shorts"],
     "tags": ["motivation", "motivational speech", "mindset", "discipline", "self improvement", "inspiration", "success", "life advice"]
   },
   "instagram": {
-    "username": "",
+    "username": "inspirefy_daily",
     "footer": "Follow for daily motivation.",
     "hashtags": ["#motivation", "#mindset", "#discipline", "#selfimprovement", "#inspiration", "#success", "#reels"]
   }

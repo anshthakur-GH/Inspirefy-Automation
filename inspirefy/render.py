@@ -8,7 +8,7 @@ import subprocess
 import textwrap
 from pathlib import Path
 
-from .config import WORK, read_json, write_json
+from .config import ROOT, WORK, media_folder, read_json, relative, slug, write_json
 
 WIDTH, HEIGHT = 1080, 1920
 FONT = int(WIDTH * 0.044)
@@ -135,23 +135,19 @@ def render_clip(source: Path, words: list, clip: dict, out: Path) -> None:
         ass.unlink(missing_ok=True)
 
 
-def slug(text: str) -> str:
-    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:60] or "clip"
-
-
 def render(vid: str) -> list:
     folder = WORK / vid
     picks = read_json(folder / "picks.json")
     if not picks:
         raise RuntimeError(f"no picks for {vid}: run `pick` first")
     words = read_json(folder / "words.json")
-    source = folder / read_json(folder / "meta.json")["file"]
-    clips = folder / "clips"
-    clips.mkdir(exist_ok=True)
+    meta = read_json(folder / "meta.json")
+    clips = media_folder(meta["day"], "clips")
     for i, clip in enumerate(picks, 1):
-        out = clips / f"{i:02d}-{slug(clip['title'])}.mp4"
-        render_clip(source, words, clip, out)
-        clip["file"] = f"clips/{out.name}"
+        # The id keeps clips apart when one day has several source videos.
+        out = clips / f"{i:02d}-{slug(clip['title'])}_{vid}.mp4"
+        render_clip(ROOT / meta["file"], words, clip, out)
+        clip["file"] = relative(out)
         print(f"[render] {clip['seconds']}s  {out}")
     write_json(folder / "picks.json", picks)
     return picks

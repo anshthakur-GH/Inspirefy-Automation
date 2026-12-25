@@ -2,7 +2,7 @@
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
-from .config import DATA, SETTINGS, WORK, read_json, write_json
+from .config import DATA, ROOT, SETTINGS, WORK, read_json, write_json
 
 CFG = SETTINGS["schedule"]
 QUEUE = DATA / "queue.json"
@@ -65,12 +65,12 @@ def add(vid: str) -> list:
         if key in known or clip["title"].lower() in titles:
             print(f"[queue] skip, already queued: {clip['title']}")
             continue
-        if not clip.get("file") or not (folder / clip["file"]).exists():
+        if not clip.get("file") or not (ROOT / clip["file"]).exists():
             print(f"[queue] skip, not rendered: {clip['title']}")
             continue
         credit = _credit(clip, meta)
         item = {
-            "id": key, "file": f"{vid}/{clip['file']}", "title": clip["title"], "score": clip["score"],
+            "id": key, "file": clip["file"], "title": clip["title"], "score": clip["score"],
             "slot": next_slot(slots(items), datetime.now(timezone.utc)).isoformat(),
             "description": _join(clip["hook_text"], credit, meta.get("url"), yt["footer"], " ".join(yt["hashtags"])),
             "caption": _join(clip["title"], credit, ig["footer"], " ".join(ig["hashtags"])),

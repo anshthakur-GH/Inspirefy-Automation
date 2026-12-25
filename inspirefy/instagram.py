@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 
 import requests
 
-from .config import SETTINGS, WORK, env
+from .config import ROOT, SETTINGS, env
 from . import schedule
 
 VERSION = env("IG_API_VERSION", "v27.0")
@@ -104,7 +104,7 @@ def post(confirm: bool = False) -> None:
             schedule.save(items)
             raise RuntimeError(f"{item['title']}: {code}. Set its instagram status to pending to retry")
     else:
-        video = WORK / item["file"]
+        video = ROOT / item["file"]
         container = _call("POST", f"{GRAPH}/{_user()}/media", data={
             "media_type": "REELS", "upload_type": "resumable", "caption": item["caption"]})["id"]
         with open(video, "rb") as f:

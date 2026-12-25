@@ -1,10 +1,12 @@
 import copy
+import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from unittest import mock
 from zoneinfo import ZoneInfo
 
-from inspirefy import discover, instagram, picker, render, schedule, youtube
+from inspirefy import config, discover, instagram, picker, render, schedule, source, youtube
 
 NOW = datetime(2026, 1, 5, 15, 0, tzinfo=timezone.utc)  # Monday 10:00 in New York
 GOOD = {"hook": 9, "value": 8, "standalone": 9, "emotion": 8, "quotable": 8, "payoff": 8}
@@ -64,6 +66,32 @@ class Render(unittest.TestCase):
     def test_whole_hook_is_shown(self):
         ass = render.build_ass([], 0, 10, "Nobody is coming to save you from your life", 607)
         self.assertIn("LIFE", ass)
+
+
+class Folders(unittest.TestCase):
+    def test_original_and_clips_share_the_download_day(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "talk.mp4").write_bytes(b"video")
+            patches = [mock.patch.object(m, k, v) for m in (config, source, render) for k, v in
+                       (("ROOT", root), ("WORK", root / "work"), ("MEDIA", root / "clips_generated")) if hasattr(m, k)]
+            for p in patches:
+                p.start()
+                self.addCleanup(p.stop)
+            vid = source.fetch(str(root / "talk.mp4"))
+            meta_path = root / "work" / vid / "meta.json"
+            meta = config.read_json(meta_path)
+            self.assertEqual(meta["file"], f"clips_generated/{meta['day']}/original/talk.mp4")
+            self.assertTrue((root / meta["file"]).exists())
+            # Rendering on a later day still uses the download day's folder.
+            old = root / "clips_generated" / "2026-01-02" / "original"
+            old.mkdir(parents=True)
+            (root / meta["file"]).rename(old / "talk.mp4")
+            config.write_json(meta_path, {**meta, "day": "2026-01-02", "file": config.relative(old / "talk.mp4")})
+            config.write_json(root / "work" / vid / "picks.json", [{"title": "Keep Going", "seconds": 9}])
+            with mock.patch.object(render, "render_clip"):
+                picks = render.render(vid)
+            self.assertEqual(picks[0]["file"], "clips_generated/2026-01-02/clips/01-keep-going_talk.mp4")
 
 
 class Schedule(unittest.TestCase):

@@ -5,9 +5,11 @@ secrets/
 client_secret*.json
 *token*.json
 # generated / local
+clips_generated/
 work/
 data/
 *.mp4
+*.mov
 *.mkv
 *.webm
 *.mp3

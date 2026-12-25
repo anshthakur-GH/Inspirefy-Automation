@@ -1,7 +1,7 @@
 """YouTube sign-in and scheduled uploads."""
 from datetime import datetime, timedelta, timezone
 
-from .config import SECRETS, SETTINGS, WORK
+from .config import ROOT, SECRETS, SETTINGS
 from . import schedule
 
 SCOPES = ["https://www.googleapis.com/auth/youtube.upload", "https://www.googleapis.com/auth/youtube.readonly"]
@@ -86,7 +86,7 @@ def post(confirm: bool = False) -> None:
             "status": {"privacyStatus": "private", "selfDeclaredMadeForKids": False,
                        "publishAt": datetime.fromisoformat(i["slot"]).strftime("%Y-%m-%dT%H:%M:%SZ")},
         }
-        media = MediaFileUpload(str(WORK / i["file"]), chunksize=-1, resumable=True, mimetype="video/mp4")
+        media = MediaFileUpload(str(ROOT / i["file"]), chunksize=-1, resumable=True, mimetype="video/mp4")
         video = yt.videos().insert(part="snippet,status", body=body, media_body=media).execute(num_retries=3)
         i["youtube"] = {"status": "done", "id": video["id"], "url": f"https://youtube.com/shorts/{video['id']}"}
         schedule.save(items)

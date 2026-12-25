@@ -5,7 +5,7 @@ Run from the project root with `.venv/Scripts/python.exe`. Stop at each **ASK**.
 1. `-m inspirefy discover`. Show the top 5 (title, channel, views, length, licence, link). **ASK** which one to use.
 2. `-m inspirefy fetch "<url>"`. Read all of `work/<id>/prompt.txt`, follow it, and save the JSON answer to `work/<id>/reply.json`. Rate honestly: a video with two good moments should give two clips.
 3. `-m inspirefy pick <id>`. If clips were dropped, don't raise ratings to get them through; fix real mistakes only (length, over-long title).
-4. `-m inspirefy render <id>`. Extract a frame from each clip and check the hook, captions and framing.
+4. `-m inspirefy render <id>`. Clips go to `clips_generated/<date>/clips`, next to `original`. Extract a frame from each clip and check the hook, captions and framing.
 5. Show the clips with title, speaker, length and score. **ASK** for approval. Delete rejected entries from `picks.json`.
 6. `-m inspirefy queue <id>`, then `-m inspirefy post youtube` for the preview. **ASK**, then add `--confirm`.
 7. Instagram publishes one due clip per run: `-m inspirefy post instagram --confirm`.
@@ -14,5 +14,5 @@ Rules
 
 - Original audio only; no voiceover.
 - Never name a speaker you aren't sure of, and never put words in quotes they didn't say.
-- Never commit `.env`, `secrets/`, `work/` or `data/`.
+- Never commit `.env`, `secrets/`, `clips_generated/`, `work/` or `data/`.
 - Never use another channel's login here.
