@@ -1,6 +1,6 @@
 # Inspirefy Automation
 
-Finds motivational videos on YouTube, clips the strongest 5-60 second moments, renders them as captioned vertical videos with the **original audio**, and posts them to the Inspirefy YouTube channel and Instagram account.
+Finds motivational videos on YouTube, clips the strongest 5-60 second moments, renders them as captioned vertical videos with the **original voice and quiet background music**, and posts them to the Inspirefy YouTube channel and Instagram account.
 
 ```
 discover -> fetch -> pick -> render -> (you review) -> upload

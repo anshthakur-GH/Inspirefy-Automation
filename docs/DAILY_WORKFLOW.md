@@ -12,7 +12,7 @@ Run from the project root with `.venv/Scripts/python.exe`. Stop at each **ASK**.
 
 Rules
 
-- Original audio only; no voiceover.
+- Original voice, no voiceover. `render` adds quiet music from `Viral audio`.
 - Never name a speaker you aren't sure of, and never put words in quotes they didn't say.
 - Never commit `.env`, `secrets/`, `clips_generated/` or `data/`.
 - Never use another channel's login here.
