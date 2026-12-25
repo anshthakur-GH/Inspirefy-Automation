@@ -48,7 +48,7 @@ Uploading local files requires a **professional** Instagram account linked to a 
    IG_USER_ID=<Instagram professional account ID>
    IG_ACCESS_TOKEN=<Facebook Page access token>
    ```
-2. Set `instagram.username` in `config.json`.
+2. Set `instagram.username` in `config.local.json`.
 
 ### Check both
 
@@ -56,7 +56,7 @@ Uploading local files requires a **professional** Instagram account linked to a 
 python -m inspirefy check
 ```
 
-This posts nothing. Uploads are refused if the login belongs to a different channel or account than the one in `config.json`.
+This posts nothing. Uploads are refused if the login belongs to a different channel or account than the one in `config.local.json`.
 
 ## Daily use
 
