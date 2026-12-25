@@ -1,10 +1,12 @@
 """Publish Reels from local files through the Instagram API with Facebook Login.
 
 The API has no scheduling, no drafts, and drops added music on local uploads.
-So one clip per batch is posted here; the user posts the rest from the app.
+So by default one clip per batch is posted here and the user posts the rest
+from the app; `run_batch` posts several, a few minutes apart.
 """
+import sys
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import requests
 
@@ -42,11 +44,11 @@ def _user() -> str:
 
 
 def check_account() -> str:
-    """Refuse to continue unless the token reaches the account in config.json."""
+    """Refuse to continue unless the token reaches the account in config.local.json."""
     want = SETTINGS["instagram"]["username"].lstrip("@").lower()
     name = _call("GET", f"{GRAPH}/{_user()}", params={"fields": "username"})["username"]
     if not want:
-        raise RuntimeError(f"set instagram.username in config.json (token reaches @{name})")
+        raise RuntimeError(f"set instagram.username in config.local.json (token reaches @{name})")
     if name.lower() != want:
         raise RuntimeError(f"wrong account: token reaches @{name}, config expects @{want}")
     return name
@@ -88,13 +90,17 @@ def _upload(item: dict, attempts: int = 3) -> str:
             time.sleep(3)
 
 
+def _due(item: dict) -> str:
+    return item["instagram"].get("due", item["slot"])
+
+
 def next_due(items: list, now: datetime):
     """The clip to publish now, or None. An unfinished one always goes first."""
     for i in items:
         if i["instagram"]["status"] == "publishing":
             return i
-    due = [i for i in items if i["instagram"]["status"] == "pending" and datetime.fromisoformat(i["slot"]) <= now]
-    return min(due, key=lambda i: i["slot"]) if due else None
+    due = [i for i in items if i["instagram"]["status"] == "pending" and datetime.fromisoformat(_due(i)) <= now]
+    return min(due, key=_due) if due else None
 
 
 def post(confirm: bool = False) -> None:
@@ -116,6 +122,7 @@ def post(confirm: bool = False) -> None:
             item["instagram"] = {"status": "done", "at": now.isoformat()}
             schedule.save(items)
             print(f"[instagram] already live: {item['title']}")
+            schedule.file_away(items)
             return
         if code in ("ERROR", "EXPIRED"):
             item["instagram"] = {"status": "failed", "error": code}
@@ -131,4 +138,72 @@ def post(confirm: bool = False) -> None:
     media = _call("POST", f"{GRAPH}/{_user()}/media_publish", data={"creation_id": state["container"]})
     item["instagram"] = {"status": "done", "id": media["id"], "at": now.isoformat()}
     schedule.save(items)
-    print(f"[instagram] published: {item['title']}")
+    print(f"[instagram] {datetime.now():%I:%M %p} published: {item['title']}")
+    schedule.file_away(items)
+
+
+def _keep_awake(on: bool) -> None:
+    """Stop Windows sleeping while a batch runs (the screen may still turn off)."""
+    if sys.platform == "win32":
+        import ctypes
+        ctypes.windll.kernel32.SetThreadExecutionState(0x80000001 if on else 0x80000000)
+
+
+def run_batch(ids: list, gap_minutes: float, tries: int = 5) -> list:
+    """Post these queued clips here: the first now, the rest a gap apart. Returns titles that failed."""
+    items = schedule.load()
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    batch = [i for i in items if i["id"] in ids and i["instagram"]["status"] in ("manual", "pending", "failed")]
+    for k, i in enumerate(batch):
+        due = now + timedelta(minutes=gap_minutes * k)
+        i["instagram"] = {"status": "pending", "due": due.isoformat()}
+        print(f"[instagram] {due.astimezone():%I:%M %p}  {i['title']}")
+    schedule.save(items)
+    schedule.write_captions(items)
+    failures = {}
+    _keep_awake(True)
+    try:
+        while True:
+            items = schedule.load()
+            left = [i for i in items if i["id"] in ids and i["instagram"]["status"] in ("pending", "publishing")]
+            if not left:
+                break
+            now = datetime.now(timezone.utc)
+            item = next_due(items, now)
+            if not item:
+                wait = min(datetime.fromisoformat(_due(i)) for i in left) - now
+                time.sleep(max(1, wait.total_seconds()))
+                continue
+            try:
+                post(confirm=True)
+            except Exception as e:
+                failures[item["id"]] = failures.get(item["id"], 0) + 1
+                print(f"[instagram] problem with {item['title']}: {e}")
+                if failures[item["id"]] >= tries:
+                    if item["instagram"]["status"] == "publishing":
+                        # It may be live already, so never guess: stop and let a person look.
+                        raise RuntimeError(f"stopped: check on Instagram whether this is live: {item['title']}")
+                    items = schedule.load()
+                    for i in items:
+                        if i["id"] == item["id"] and i["instagram"]["status"] == "pending":
+                            i["instagram"] = {"status": "failed", "error": str(e)}
+                    schedule.save(items)
+                else:
+                    time.sleep(60)
+    finally:
+        _keep_awake(False)
+    return [i["title"] for i in schedule.load() if i["id"] in ids and i["instagram"]["status"] != "done"]
+
+
+def sync() -> None:
+    """Notice clips the user posted from the app (the caption starts with the title)."""
+    items = schedule.load()
+    check_account()
+    posts = _call("GET", f"{GRAPH}/{_user()}/media", params={"fields": "caption,timestamp", "limit": 50})["data"]
+    live = {(p.get("caption") or "").strip().split("\n")[0].strip().lower(): p for p in posts}
+    for i in items:
+        p = live.get(i["title"].strip().lower())
+        if p and i["instagram"]["status"] == "manual":
+            i["instagram"] = {"status": "done", "id": p["id"], "at": p["timestamp"]}
+            print(f"[instagram] you posted: {i['title']}")
+    schedule.file_away(items)

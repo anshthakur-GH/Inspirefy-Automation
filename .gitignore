@@ -5,6 +5,7 @@ secrets/
 client_secret*.json
 *token*.json
 # generated / local
+config.local.json
 clips_generated/
 Viral audio/
 data/

@@ -76,7 +76,7 @@ def add(vid: str, only=None, dry_run: bool = False) -> list:
             "slot": next_slot(slots(items), current).isoformat(),
             "description": _join(clip["hook_text"], credit, meta.get("url"), yt["footer"], " ".join(yt["hashtags"])),
             "caption": _join(clip["title"], credit, ig["footer"], " ".join(ig["hashtags"])),
-            "youtube": {"status": "pending"}, "instagram": {"status": "manual" if added else "pending"},
+            "youtube": {"status": "pending"}, "instagram": {"status": "manual"} if added else {"status": "pending", "due": current.isoformat()},
         }
         items.append(item)
         titles.add(item["title"].lower())
@@ -84,20 +84,43 @@ def add(vid: str, only=None, dry_run: bool = False) -> list:
         print(f"[queue] {local(item)}  youtube{'' if item['instagram']['status'] == 'manual' else ' + instagram'}  {item['title']}")
     if not dry_run:
         save(items)
-        write_captions(items, added)
+        write_captions(items)
     return added
 
 
-def write_captions(items: list, added: list) -> None:
-    """Ready-to-paste captions, in one file per clips folder."""
-    for folder in {(ROOT / i["file"]).parent for i in added}:
+def write_captions(items: list) -> None:
+    """Ready-to-paste captions for the clips the user still has to post, one file per folder."""
+    folders = {(ROOT / i["file"]).parent for i in items}
+    for folder in folders:
         path = folder / "instagram_captions.txt"
         line = "=" * 60
-        path.write_text("\n\n".join(
-            f"{line}\n{Path(i['file']).name}\n{line}\n{i['caption']}"
-            for i in items if (ROOT / i["file"]).parent == folder and i["instagram"]["status"] == "manual"
-        ) + "\n", encoding="utf-8")
-        print(f"[queue] Instagram captions: {path}")
+        left = [f"{line}\n{Path(i['file']).name}\n{line}\n{i['caption']}" for i in items
+                if (ROOT / i["file"]).parent == folder and i["instagram"]["status"] == "manual"]
+        if left:
+            path.write_text("\n\n".join(left) + "\n", encoding="utf-8")
+        else:
+            path.unlink(missing_ok=True)
+
+
+def file_away(items: list) -> None:
+    """Move clips that are on Instagram and on YouTube (live or scheduled) to `published`."""
+    for i in items:
+        old = ROOT / i["file"]
+        if old.parent.name != "not_published" or not old.exists():
+            continue
+        if i["youtube"]["status"] != "done" or i["instagram"]["status"] != "done":
+            continue
+        new = old.parent.with_name("published") / old.name
+        new.parent.mkdir(exist_ok=True)
+        try:
+            old.replace(new)
+        except OSError:  # open in a player; the next run moves it
+            print(f"[folders] in use, will move later: {old.name}")
+            continue
+        i["file"] = new.relative_to(ROOT).as_posix()
+        print(f"[folders] published: {new.name}")
+    save(items)
+    write_captions(items)
 
 
 def show() -> None:

@@ -68,6 +68,25 @@ class Render(unittest.TestCase):
         ass = render.build_ass([], 0, 10, "Nobody is coming to save you from your life", 607)
         self.assertIn("LIFE", ass)
 
+    def test_caption_lines_never_overlap(self):
+        words = [{"word": f"w{i}", "start": i * .05, "end": i * .05 + .05} for i in range(12)]
+        ass = render.build_ass(words, 0, 1, "", 607)
+        times = [line.split(",")[1:3] for line in ass.splitlines() if line.startswith("Dialogue")]
+        self.assertTrue(all(a[1] <= b[0] for a, b in zip(times, times[1:])), times)
+
+    def test_clips_do_not_share_a_captions_file(self):
+        used = []
+        clip = {"start": 0, "end": 5, "hook_text": "h"}
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(render, "_display_ratio", return_value=16 / 9), \
+                mock.patch.object(render.subprocess, "run", side_effect=lambda cmd, **k: used.append(
+                    next(c for c in cmd if "subtitles=" in c).split("subtitles=")[1].split("[")[0])):
+            for name in ("a.mp4", "b.mp4"):
+                try:
+                    render.render_clip(Path("s.mp4"), [], clip, Path(tmp) / name)
+                except OSError:
+                    pass  # no real video is written here
+        self.assertEqual(len(set(used)), 2, used)
+
 
 class Folders(unittest.TestCase):
     def test_original_and_clips_share_the_download_day(self):
@@ -92,7 +111,7 @@ class Folders(unittest.TestCase):
             config.write_json(root / "work" / vid / "picks.json", [{"title": "Keep Going", "seconds": 9, "start": 0, "end": 9}])
             with mock.patch.object(render, "render_clip"), mock.patch.object(music, "songs", return_value=[]):
                 picks = render.render(vid)
-            self.assertEqual(picks[0]["file"], "clips_generated/2026-01-02/clips/01-keep-going_talk.mp4")
+            self.assertEqual(picks[0]["file"], "clips_generated/2026-01-02/not_published/01-keep-going_talk.mp4")
 
 
 class Music(unittest.TestCase):
@@ -148,6 +167,53 @@ class Posting(unittest.TestCase):
         late = item((NOW + timedelta(hours=1)).isoformat())
         self.assertIs(instagram.next_due([late, early], NOW), early)
         self.assertIsNone(instagram.next_due([late], NOW))
+
+    def _batch(self, publish):
+        q = [item(t, status="manual") for t in ("2026-01-01T00:00:00+00:00", "2026-01-02T00:00:00+00:00")]
+        with mock.patch.object(schedule, "load", return_value=q), mock.patch.object(schedule, "save"), \
+                mock.patch.object(schedule, "write_captions"), mock.patch.object(instagram, "_keep_awake"), \
+                mock.patch.object(instagram.time, "sleep"), mock.patch.object(instagram, "post", side_effect=publish(q)):
+            return q, instagram.run_batch([i["id"] for i in q], 0.001)
+
+    def test_batch_posts_each_clip_once(self):
+        sent = []
+
+        def publish(q):
+            def go(confirm):
+                i = instagram.next_due(q, datetime.now(timezone.utc))
+                sent.append(i["id"])
+                i["instagram"] = {"status": "done"}
+            return go
+        q, missed = self._batch(publish)
+        self.assertEqual((sent, missed), ([i["id"] for i in q], []))
+
+    def test_batch_gives_up_on_a_clip_but_never_guesses_when_it_may_be_live(self):
+        q, missed = self._batch(lambda q: mock.Mock(side_effect=RuntimeError("offline")))
+        self.assertEqual([i["instagram"]["status"] for i in q], ["failed", "failed"])
+        self.assertEqual(len(missed), 2)
+
+        def half(q):
+            def go(confirm):
+                instagram.next_due(q, datetime.now(timezone.utc))["instagram"] = {"status": "publishing", "container": "c"}
+                raise RuntimeError("lost connection")
+            return go
+        with self.assertRaises(RuntimeError):
+            self._batch(half)
+
+    def test_only_clips_on_both_platforms_move_to_published(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "d" / "not_published").mkdir(parents=True)
+            q = []
+            for name, yt, ig in (("a", "done", "done"), ("b", "done", "manual"), ("c", "pending", "done")):
+                (root / "d" / "not_published" / f"{name}.mp4").write_bytes(b"v")
+                q.append({**item(name, status=ig), "file": f"d/not_published/{name}.mp4", "youtube": {"status": yt}})
+            with mock.patch.object(schedule, "ROOT", root), mock.patch.object(schedule, "QUEUE", root / "q.json"):
+                schedule.file_away(q)
+            self.assertEqual([i["file"].split("/")[1] for i in q], ["published", "not_published", "not_published"])
+            self.assertTrue((root / q[0]["file"]).exists())
+            self.assertIn("b.mp4", (root / "d/not_published/instagram_captions.txt").read_text(encoding="utf-8"))
+            self.assertFalse((root / "d/published/instagram_captions.txt").exists())
 
     def test_preview_never_touches_the_network(self):
         q = [item((NOW - timedelta(days=1)).isoformat())]

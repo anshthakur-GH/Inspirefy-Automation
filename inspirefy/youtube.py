@@ -45,10 +45,10 @@ def whoami(yt) -> dict:
 
 
 def check_channel(yt) -> dict:
-    """Refuse to continue unless signed in to the channel named in config.json."""
+    """Refuse to continue unless signed in to the channel named in config.local.json."""
     me, want = whoami(yt), SETTINGS["youtube"]["channel_id"]
     if not want:
-        raise RuntimeError(f"set youtube.channel_id in config.json (signed in to {me['title']}: {me['id']})")
+        raise RuntimeError(f"set youtube.channel_id in config.local.json (signed in to {me['title']}: {me['id']})")
     if me["id"] != want:
         raise RuntimeError(f"wrong channel: signed in to {me['title']} ({me['id']}), config expects {want}")
     return me
@@ -122,3 +122,4 @@ def post(confirm: bool = False) -> None:
         i["youtube"] = {"status": "done", "id": video["id"], "url": f"https://youtube.com/shorts/{video['id']}"}
         schedule.save(items)
         print(f"[youtube] {schedule.local(i)}  {i['youtube']['url']}  {i['title']}")
+    schedule.file_away(items)

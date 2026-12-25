@@ -41,7 +41,7 @@
     ]
   },
   "clips": {
-    "count": 5,
+    "count": 15,
     "min_seconds": 5,
     "max_seconds": 60,
     "min_score": 70,
@@ -55,14 +55,14 @@
     "gap_hours": 2
   },
   "youtube": {
-    "channel_id": "UCmpLoVe7Nc_uyQn5-CZNKMg",
+    "channel_id": "",
     "category_id": "22",
     "footer": "Daily motivation, discipline and mindset.",
     "hashtags": ["#motivation", "#mindset", "#shorts"],
     "tags": ["motivation", "motivational speech", "mindset", "discipline", "self improvement", "inspiration", "success", "life advice"]
   },
   "instagram": {
-    "username": "inspirefy_daily",
+    "username": "",
     "footer": "Follow for daily motivation.",
     "hashtags": ["#motivation", "#mindset", "#discipline", "#selfimprovement", "#inspiration", "#success", "#reels"]
   }

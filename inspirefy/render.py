@@ -5,6 +5,7 @@ the first 5 seconds, and white captions with the spoken word lit in red.
 """
 import re
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
 import textwrap
 from pathlib import Path
 
@@ -84,10 +85,12 @@ def build_ass(words: list, start: float, end: float, hook: str, content_height: 
 
     if hook_lines:
         line(1, 0, min(HOOK_SECONDS, end - start), "Hook", "\\N".join(_escape(h) for h in hook_lines))
-    for chunk in caption_chunks(words, start, end):
+    chunks = caption_chunks(words, start, end)
+    for n, chunk in enumerate(chunks):
+        following = chunks[n + 1][0][0] if n + 1 < len(chunks) else float("inf")
         for i, (w_start, w_end, _) in enumerate(chunk):
             # Hold each word until the next one starts, so captions never blink.
-            until = chunk[i + 1][0] if i + 1 < len(chunk) else max(w_end, w_start + 0.1)
+            until = chunk[i + 1][0] if i + 1 < len(chunk) else min(max(w_end, w_start + 0.1), following)
             text = " ".join(f"{HIGHLIGHT}{t}{NORMAL}" if j == i else t for j, (_, _, t) in enumerate(chunk))
             line(0, w_start, until, "Default", text)
     return "".join(out)
@@ -112,7 +115,7 @@ def render_clip(source: Path, words: list, clip: dict, out: Path, track: dict = 
     content_height = min(HEIGHT, WIDTH / _display_ratio(source))
     # ffmpeg's subtitles filter can't open a path containing an apostrophe (this
     # project's own folder has one), so run inside the folder and use a bare name.
-    ass = out.with_name("_captions.ass")
+    ass = out.with_name(f"_captions_{out.stem}.ass")  # clips render in parallel
     ass.write_text(build_ass(words, start, end, clip["hook_text"], content_height), encoding="utf-8")
     graph = (
         "[0:v]split=2[bg][fg];"
@@ -159,13 +162,13 @@ def render(vid: str, only=None, volume: float = None, with_music: bool = True) -
         raise RuntimeError(f"no picks for {vid}: run `pick` first")
     words = read_json(folder / "words.json")
     meta = read_json(folder / "meta.json")
-    clips = media_folder(meta["day"], "clips")
+    clips = media_folder(meta["day"], "not_published")
     tracks = music.shuffled(len(picks)) if with_music else []
     if with_music and not tracks:
         print(f"[render] no songs in \"{music.CFG['folder']}\": rendering without music")
-    for i, clip in enumerate(picks, 1):
-        if only and i not in only:
-            continue
+
+    def make(job):
+        i, clip = job
         track = music.choose(tracks[i - 1], clip["end"] - clip["start"], volume) if tracks else None
         # The id keeps clips apart when one day has several source videos.
         out = clips / f"{i:02d}-{slug(clip['title'])}_{vid}.mp4"
@@ -174,5 +177,9 @@ def render(vid: str, only=None, volume: float = None, with_music: bool = True) -
         clip["music"] = track
         print(f"[render] {clip['seconds']}s  {out}"
               + (f"\n         music: {track['song']} from {track['start']:.0f}s at {track['volume']:.0%}" if track else ""))
+
+    jobs = [(i, c) for i, c in enumerate(picks, 1) if not only or i in only]
+    with ThreadPoolExecutor(3) as pool:
+        list(pool.map(make, jobs))
     write_json(folder / "picks.json", picks)
     return picks

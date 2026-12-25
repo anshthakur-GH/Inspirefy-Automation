@@ -30,7 +30,11 @@ Optional GPU transcription (NVIDIA): `pip install nvidia-cublas-cu12 nvidia-cudn
 
 1. In Google Cloud Console, enable **YouTube Data API v3** and create an OAuth client of type **Desktop app**. Save it as `secrets/client_secret.json`.
 2. Run `python -m inspirefy login` and choose the **Inspirefy** channel.
-3. Copy the channel ID it prints into `youtube.channel_id` in `config.json`.
+3. Copy the channel ID it prints into `config.local.json` (git-ignored), with your Instagram username:
+
+   ```json
+   {"youtube": {"channel_id": "UC..."}, "instagram": {"username": "your_account"}}
+   ```
 
 While the Google app is in "Testing" status, the sign-in can expire after 7 days; run `login` again.
 
@@ -87,6 +91,10 @@ Working with Claude Code? Follow [docs/DAILY_WORKFLOW.md](docs/DAILY_WORKFLOW.md
 - **Instagram:** only the first clip is posted. Post the others from the app, where you can add music and schedule them; their captions are in `instagram_captions.txt` next to the clips.
 
 Instagram's API has no scheduling or drafts, and it dropped the song when we attached one to a file uploaded from a PC (tested December 2026).
+
+Add `--instagram-gap 15` to post every clip to Instagram, 15 minutes apart. The command keeps running (and keeps the PC awake) until the last one.
+
+Each date folder has `original`, `not_published` and `published`. A clip moves to `published` once it is on Instagram and is live or scheduled on YouTube. After posting clips from the app yourself, run `tidy` to move those too.
 
 If one platform fails, run `post youtube --confirm` or `post instagram --confirm` to retry it. Nothing is posted twice.
 

@@ -30,7 +30,10 @@ def main() -> int:
     u = sub.add_parser("upload", help="post rendered clips to both platforms (preview unless --confirm)")
     u.add_argument("video_id")
     u.add_argument("--clips", nargs="+", type=int, help="only these clip numbers")
+    u.add_argument("--instagram-gap", type=float, metavar="MINUTES",
+                   help="post every clip to Instagram too, this far apart; keeps running until done")
     u.add_argument("--confirm", action="store_true")
+    sub.add_parser("tidy", help="find clips you posted on Instagram yourself and move them to `published`")
     r = sub.add_parser("release", help="publish or schedule clips that are private on YouTube")
     r.add_argument("--confirm", action="store_true")
     sub.add_parser("status", help="show the queue")
@@ -60,13 +63,23 @@ def main() -> int:
                 print("preview only; add --confirm to upload")
             elif added:
                 failed = False
-                for platform in (youtube, instagram):  # one failing must not stop the other
-                    try:
-                        platform.post(confirm=True)
+
+                def to_instagram():
+                    if not a.instagram_gap:
+                        return instagram.post(confirm=True)
+                    missed = instagram.run_batch([i["id"] for i in added], a.instagram_gap)
+                    if missed:
+                        raise RuntimeError(f"not posted: {missed}")
+
+                for name, send in (("youtube", lambda: youtube.post(confirm=True)), ("instagram", to_instagram)):
+                    try:  # one failing must not stop the other
+                        send()
                     except Exception as e:
                         failed = True
-                        print(f"FAILED {platform.__name__}: {e}", file=sys.stderr)
+                        print(f"FAILED {name}: {e}", file=sys.stderr)
                 return int(failed)
+        elif a.cmd == "tidy":
+            instagram.sync()
         elif a.cmd == "release":
             youtube.release(a.confirm)
         elif a.cmd == "status":

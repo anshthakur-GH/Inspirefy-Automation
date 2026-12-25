@@ -9,12 +9,17 @@ from dotenv import load_dotenv
 ROOT = Path(__file__).resolve().parent.parent
 load_dotenv(ROOT / ".env")
 
-MEDIA = ROOT / "clips_generated"  # <date>/original and <date>/clips
+MEDIA = ROOT / "clips_generated"  # <date>/original, not_published and published
 DATA = ROOT / "data"        # queue + discovery results
 WORK = DATA / "videos"      # transcript and picks, one folder per source video
 SECRETS = ROOT / "secrets"
 
 SETTINGS = json.loads((ROOT / "config.json").read_text(encoding="utf-8"))
+# Your own accounts live in config.local.json, which git ignores.
+LOCAL = ROOT / "config.local.json"
+if LOCAL.exists():
+    for _section, _values in json.loads(LOCAL.read_text(encoding="utf-8")).items():
+        SETTINGS.setdefault(_section, {}).update(_values)
 
 
 def env(name: str, default: str = "") -> str:
@@ -26,7 +31,7 @@ def slug(text: str) -> str:
 
 
 def media_folder(day: str, kind: str) -> Path:
-    """clips_generated/<day>/original or clips_generated/<day>/clips"""
+    """clips_generated/<day>/<kind>; kind is original, not_published or published"""
     folder = MEDIA / day / kind
     folder.mkdir(parents=True, exist_ok=True)
     return folder
