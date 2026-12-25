@@ -90,6 +90,14 @@ Instagram's API has no scheduling or drafts, and it dropped the song when we att
 
 If one platform fails, run `post youtube --confirm` or `post instagram --confirm` to retry it. Nothing is posted twice.
 
+## Background music
+
+Put songs in the `Viral audio` folder (git-ignored) and `render` mixes one under each clip. Songs are picked at random, each used once before any repeats, and the section is cut to the clip's exact length with a fade-out. Replace the files whenever you like.
+
+`music.volume` in `config.json` sets the level relative to the voice (0.3 = 30%). Per run: `render VIDEO_ID --clips 1 3 --volume 0.25`, or `--no-music`.
+
+Commercial songs can trigger copyright claims, mutes or blocks. Use tracks you have the rights to.
+
 ## How clips are chosen
 
 The transcript is split into numbered sentences. The model answers with sentence numbers, so a clip cannot start or stop mid-sentence. It rates each moment from 0 to 10, and the code does the rest:

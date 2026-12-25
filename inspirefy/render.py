@@ -1,4 +1,4 @@
-"""Cut a clip and render it as a captioned 1080x1920 video with its original audio.
+"""Cut a clip and render it as a captioned 1080x1920 video, with quiet music under the voice.
 
 Look: full frame centred over a blurred copy of itself, a yellow hook line for
 the first 5 seconds, and white captions with the spoken word lit in red.
@@ -8,6 +8,7 @@ import subprocess
 import textwrap
 from pathlib import Path
 
+from . import music
 from .config import ROOT, WORK, media_folder, read_json, relative, slug, write_json
 
 WIDTH, HEIGHT = 1080, 1920
@@ -106,7 +107,7 @@ def _display_ratio(source: Path) -> float:
     return w / h
 
 
-def render_clip(source: Path, words: list, clip: dict, out: Path) -> None:
+def render_clip(source: Path, words: list, clip: dict, out: Path, track: dict = None) -> None:
     start, end = clip["start"], clip["end"]
     content_height = min(HEIGHT, WIDTH / _display_ratio(source))
     # ffmpeg's subtitles filter can't open a path containing an apostrophe (this
@@ -120,11 +121,26 @@ def render_clip(source: Path, words: list, clip: dict, out: Path) -> None:
         f"[fg]scale={WIDTH}:{HEIGHT}:force_original_aspect_ratio=decrease:force_divisible_by=2[f];"
         f"[b][f]overlay=(W-w)/2:(H-h)/2,setsar=1,subtitles={ass.name}[v]"
     )
+    seconds = end - start
+    # Voice is padded/cut to exactly the clip length, and so is the music, so
+    # neither can run on after the picture ends.
+    exact = f"apad,atrim=0:{seconds:.3f},asetpts=PTS-STARTPTS"
+    graph += f";[0:a:0]loudnorm=I=-14:TP=-1.5:LRA=11,aresample=44100,aformat=channel_layouts=stereo,{exact}[voice]"
+    song = []
+    if track:
+        song = ["-stream_loop", "-1", "-ss", f"{track['start']:.3f}", "-t", f"{seconds:.3f}",
+                "-i", str(ROOT / music.CFG["folder"] / track["song"])]
+        fade = min(1.0, seconds / 5)
+        graph += (f";[1:a:0]aresample=44100,aformat=channel_layouts=stereo,volume={track['gain_db']}dB,{exact},"
+                  f"afade=t=in:d=0.4,afade=t=out:st={seconds - fade:.3f}:d={fade:.3f}[music];"
+                  "[voice][music]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.84:level=0[a]")
+    else:
+        graph += ";[voice]anull[a]"
     try:
         subprocess.run([
-            "ffmpeg", "-y", "-loglevel", "error", "-ss", f"{start:.3f}", "-i", str(source.resolve()),
-            "-t", f"{end - start:.3f}", "-filter_complex", graph, "-map", "[v]", "-map", "0:a:0",
-            "-af", "loudnorm=I=-14:TP=-1.5:LRA=11",
+            "ffmpeg", "-y", "-loglevel", "error", "-ss", f"{start:.3f}", "-t", f"{seconds:.3f}",
+            "-i", str(source.resolve()), *song,
+            "-t", f"{seconds:.3f}", "-filter_complex", graph, "-map", "[v]", "-map", "[a]",
             # Bitrate cap, faststart, fps cap and closed GOP are Instagram's Reel requirements.
             "-c:v", "libx264", "-preset", "veryfast", "-crf", "16", "-maxrate", "20M", "-bufsize", "40M",
             "-flags", "+cgop", "-fpsmax", "60", "-pix_fmt", "yuv420p",
@@ -135,7 +151,8 @@ def render_clip(source: Path, words: list, clip: dict, out: Path) -> None:
         ass.unlink(missing_ok=True)
 
 
-def render(vid: str) -> list:
+def render(vid: str, only=None, volume: float = None, with_music: bool = True) -> list:
+    """Render the picked clips. `only`: clip numbers. `volume`: music level, 0.3 = 30%."""
     folder = WORK / vid
     picks = read_json(folder / "picks.json")
     if not picks:
@@ -143,11 +160,19 @@ def render(vid: str) -> list:
     words = read_json(folder / "words.json")
     meta = read_json(folder / "meta.json")
     clips = media_folder(meta["day"], "clips")
+    tracks = music.shuffled(len(picks)) if with_music else []
+    if with_music and not tracks:
+        print(f"[render] no songs in \"{music.CFG['folder']}\": rendering without music")
     for i, clip in enumerate(picks, 1):
+        if only and i not in only:
+            continue
+        track = music.choose(tracks[i - 1], clip["end"] - clip["start"], volume) if tracks else None
         # The id keeps clips apart when one day has several source videos.
         out = clips / f"{i:02d}-{slug(clip['title'])}_{vid}.mp4"
-        render_clip(ROOT / meta["file"], words, clip, out)
+        render_clip(ROOT / meta["file"], words, clip, out, track)
         clip["file"] = relative(out)
-        print(f"[render] {clip['seconds']}s  {out}")
+        clip["music"] = track
+        print(f"[render] {clip['seconds']}s  {out}"
+              + (f"\n         music: {track['song']} from {track['start']:.0f}s at {track['volume']:.0%}" if track else ""))
     write_json(folder / "picks.json", picks)
     return picks

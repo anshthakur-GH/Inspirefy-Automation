@@ -21,8 +21,12 @@ def main() -> int:
     f = sub.add_parser("fetch", help="download and transcribe a video, then prepare the picking prompt")
     f.add_argument("url", help="video URL or local file")
     f.add_argument("--language", help="force a speech language, e.g. en or hi")
-    for name, text in (("pick", "choose the clips"), ("render", "make the vertical videos")):
-        sub.add_parser(name, help=text).add_argument("video_id")
+    for name, text in (("pick", "choose the clips"), ("render", "make the vertical videos, with music")):
+        c = sub.add_parser(name, help=text)
+        c.add_argument("video_id")
+    c.add_argument("--clips", nargs="+", type=int, help="only these clip numbers")
+    c.add_argument("--volume", type=float, help="music level, e.g. 0.3 for 30%% (default: config.json)")
+    c.add_argument("--no-music", action="store_true")
     u = sub.add_parser("upload", help="post rendered clips to both platforms (preview unless --confirm)")
     u.add_argument("video_id")
     u.add_argument("--clips", nargs="+", type=int, help="only these clip numbers")
@@ -49,7 +53,7 @@ def main() -> int:
         elif a.cmd == "pick":
             picker.pick(a.video_id, source.transcribe(a.video_id))
         elif a.cmd == "render":
-            render.render(a.video_id)
+            render.render(a.video_id, a.clips, a.volume, not a.no_music)
         elif a.cmd == "upload":
             added = schedule.add(a.video_id, a.clips, dry_run=not a.confirm)
             if not a.confirm:

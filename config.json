@@ -47,6 +47,10 @@
     "min_score": 70,
     "max_per_theme": 2
   },
+  "music": {
+    "folder": "Viral audio",
+    "volume": 0.3
+  },
   "schedule": {
     "gap_hours": 2
   },

@@ -5,7 +5,9 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
-from inspirefy import config, discover, instagram, picker, render, schedule, source, youtube
+import numpy as np
+
+from inspirefy import config, discover, instagram, music, picker, render, schedule, source, youtube
 
 NOW = datetime(2026, 1, 5, 15, 0, tzinfo=timezone.utc)  # Monday 10:00 in New York
 GOOD = {"hook": 9, "value": 8, "standalone": 9, "emotion": 8, "quotable": 8, "payoff": 8}
@@ -87,10 +89,23 @@ class Folders(unittest.TestCase):
             old.mkdir(parents=True)
             (root / meta["file"]).rename(old / "talk.mp4")
             config.write_json(meta_path, {**meta, "day": "2026-01-02", "file": config.relative(old / "talk.mp4")})
-            config.write_json(root / "work" / vid / "picks.json", [{"title": "Keep Going", "seconds": 9}])
-            with mock.patch.object(render, "render_clip"):
+            config.write_json(root / "work" / vid / "picks.json", [{"title": "Keep Going", "seconds": 9, "start": 0, "end": 9}])
+            with mock.patch.object(render, "render_clip"), mock.patch.object(music, "songs", return_value=[]):
                 picks = render.render(vid)
             self.assertEqual(picks[0]["file"], "clips_generated/2026-01-02/clips/01-keep-going_talk.mp4")
+
+
+class Music(unittest.TestCase):
+    def test_every_song_used_before_a_repeat(self):
+        with mock.patch.object(music, "songs", return_value=["a", "b", "c"]):
+            got = music.shuffled(5)
+        self.assertEqual((len(got), set(got[:3])), (5, {"a", "b", "c"}))
+
+    def test_quiet_intro_is_never_chosen_and_section_fits(self):
+        levels = np.array([-50.0] * 20 + [-12.0] * 60)
+        for _ in range(50):
+            self.assertTrue(20 <= music.pick_start(levels, 15.5) <= 64)
+        self.assertEqual(music.pick_start(levels[:5], 15), 0.0)
 
 
 class Schedule(unittest.TestCase):

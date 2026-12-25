@@ -6,12 +6,19 @@ client_secret*.json
 *token*.json
 # generated / local
 clips_generated/
+Viral audio/
 data/
 *.mp4
 *.mov
 *.mkv
 *.webm
 *.mp3
+*.mpeg
+*.mpg
+*.aac
+*.flac
+*.ogg
+*.opus
 *.m4a
 *.wav
 # python
