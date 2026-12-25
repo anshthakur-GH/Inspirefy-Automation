@@ -3,7 +3,7 @@
 Finds motivational videos on YouTube, clips the strongest 5-60 second moments, renders them as captioned vertical videos with the **original audio**, and posts them to the Inspirefy YouTube channel and Instagram account.
 
 ```
-discover -> fetch -> pick -> render -> (you review) -> queue -> post
+discover -> fetch -> pick -> render -> (you review) -> upload
 ```
 
 | Step | What it does |
@@ -12,8 +12,7 @@ discover -> fetch -> pick -> render -> (you review) -> queue -> post
 | `fetch` | Downloads the video and transcribes it with Whisper, with a time for every word |
 | `pick` | Chooses the clips (see [How clips are chosen](#how-clips-are-chosen)) |
 | `render` | 1080x1920, blurred background, yellow hook line, word-by-word captions, levelled volume |
-| `queue` | Gives each clip one posting slot shared by both platforms |
-| `post` | YouTube: uploads now, goes public at the slot. Instagram: publishes the next due clip |
+| `upload` | Posts to both platforms, 2 hours apart (see [Posting](#posting)) |
 
 ## Setup (Windows)
 
@@ -62,9 +61,8 @@ python -m inspirefy discover
 python -m inspirefy fetch "https://www.youtube.com/watch?v=VIDEO_ID"
 python -m inspirefy pick VIDEO_ID
 python -m inspirefy render VIDEO_ID        # watch the clips before going on
-python -m inspirefy queue VIDEO_ID
-python -m inspirefy post youtube           # preview
-python -m inspirefy post youtube --confirm
+python -m inspirefy upload VIDEO_ID        # preview; choose some with --clips 1 3
+python -m inspirefy upload VIDEO_ID --confirm
 python -m inspirefy status
 ```
 
@@ -77,11 +75,20 @@ clips_generated/
     clips/       the rendered clips
 ```
 
-File names end with the YouTube video ID, so clips can be matched to their source. Transcripts and picks are kept in `work/VIDEO_ID/`. None of this is committed.
+File names end with the YouTube video ID, so clips can be matched to their source. Transcripts, picks and the posting queue are small text files in `data/`; keep that folder, or clips can't be queued and the posting history is lost. None of this is committed.
 
 Working with Claude Code? Follow [docs/DAILY_WORKFLOW.md](docs/DAILY_WORKFLOW.md).
 
-Instagram's API has no scheduling option, so `post instagram --confirm` publishes at most one due clip per run. To automate it, have Windows Task Scheduler run it every 30 minutes from this folder. The PC must be on at the time.
+## Posting
+
+`upload VIDEO_ID --confirm` posts a whole batch:
+
+- **YouTube:** the first clip is public right away; the rest are scheduled 2 hours apart and YouTube publishes them itself.
+- **Instagram:** only the first clip is posted. Post the others from the app, where you can add music and schedule them; their captions are in `instagram_captions.txt` next to the clips.
+
+Instagram's API has no scheduling or drafts, and it dropped the song when we attached one to a file uploaded from a PC (tested December 2026).
+
+If one platform fails, run `post youtube --confirm` or `post instagram --confirm` to retry it. Nothing is posted twice.
 
 ## How clips are chosen
 
@@ -100,12 +107,12 @@ Clips need 70/100 overall, last 5-60 seconds, cannot overlap, and at most two sh
 
 `LLM_PROVIDER` in `.env` selects who does the rating:
 
-- `manual` (default): writes `work/<id>/prompt.txt`; Claude or you save the answer as `work/<id>/reply.json`, then run `pick` again. No API key.
+- `manual` (default): writes `data/videos/<id>/prompt.txt`; Claude or you save the answer as `data/videos/<id>/reply.json`, then run `pick` again. No API key.
 - `gemini` (`GEMINI_API_KEY`, `pip install google-genai`) or `openai` (`OPENAI_API_KEY`, `pip install openai`): automatic.
 
 ## Settings
 
-`config.json` holds search terms, clip limits, posting hours, tags, hashtags and footers. Default schedule: at least 4 hours apart, at most 3 a day, 8:00-23:00 New York time.
+`config.json` holds search terms, clip limits, posting hours, tags, hashtags and footers. `schedule.gap_hours` is the time between clips (2).
 
 Optional `.env` values: `WHISPER_MODEL` (default `small`; use `medium` for Hindi or heavy accents), `WHISPER_DEVICE` (`auto`, `cpu`, `cuda`).
 

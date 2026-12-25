@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 from .config import ROOT, SECRETS, SETTINGS
 from . import schedule
 
-SCOPES = ["https://www.googleapis.com/auth/youtube.upload", "https://www.googleapis.com/auth/youtube.readonly"]
+SCOPES = ["https://www.googleapis.com/auth/youtube.upload", "https://www.googleapis.com/auth/youtube.force-ssl"]
 TOKEN = SECRETS / "youtube_token.json"
 CLIENT = SECRETS / "client_secret.json"
 
@@ -15,7 +15,9 @@ def client(interactive: bool = False):
     from google.oauth2.credentials import Credentials
     from googleapiclient.discovery import build
 
-    creds = Credentials.from_authorized_user_file(str(TOKEN), SCOPES) if TOKEN.exists() else None
+    creds = Credentials.from_authorized_user_file(str(TOKEN)) if TOKEN.exists() else None
+    if creds and not set(SCOPES) <= set(creds.scopes or []):
+        creds = None  # signed in before a permission was added
     if creds and not creds.valid and creds.refresh_token:
         try:
             creds.refresh(Request())
@@ -52,8 +54,42 @@ def check_channel(yt) -> dict:
     return me
 
 
+def _status(item: dict, now: datetime) -> dict:
+    """Public right away if the slot has come, otherwise published by YouTube at the slot."""
+    slot = datetime.fromisoformat(item["slot"])
+    status = {"selfDeclaredMadeForKids": False, "privacyStatus": "public"}
+    if slot > now + timedelta(minutes=2):
+        status.update(privacyStatus="private", publishAt=slot.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
+    return status
+
+
+def release(confirm: bool = False) -> None:
+    """Give a publish time to clips already uploaded as private drafts."""
+    items = schedule.load()
+    drafts = [i for i in items if i["youtube"]["status"] == "draft"]
+    now = datetime.now(timezone.utc)
+    if not confirm:
+        for i in drafts:
+            print(f"[youtube] would set {_status(i, now)}: {i['title']}")
+        return
+    yt = client()
+    check_channel(yt)
+    for i in drafts:
+        found = yt.videos().list(part="status", id=i["youtube"]["id"]).execute()["items"]
+        if not found:
+            print(f"[youtube] no longer on the channel, skipped: {i['title']}")
+            continue
+        if found[0]["status"]["privacyStatus"] == "private" and not found[0]["status"].get("publishAt"):
+            # An update replaces the whole status, so carry over the other settings.
+            keep = {k: v for k, v in found[0]["status"].items() if k in ("license", "embeddable", "publicStatsViewable")}
+            yt.videos().update(part="status", body={"id": i["youtube"]["id"], "status": {**keep, **_status(i, now)}}).execute()
+        i["youtube"]["status"] = "done"
+        schedule.save(items)
+        print(f"[youtube] {schedule.local(i)}  {i['youtube']['url']}  {i['title']}")
+
+
 def post(confirm: bool = False) -> None:
-    """Upload every pending clip; YouTube itself makes each public at its slot."""
+    """Upload every pending clip, public now or at its slot."""
     items = schedule.load()
     stuck = [i["title"] for i in items if i["youtube"]["status"] == "uploading"]
     if stuck:
@@ -65,7 +101,7 @@ def post(confirm: bool = False) -> None:
         return
     if not confirm:
         for i in pending:
-            print(f"[youtube] would schedule {i['slot']}  {i['title']}")
+            print(f"[youtube] would publish {schedule.local(i)}  {i['title']}")
         print("[youtube] preview only; add --confirm to upload")
         return
 
@@ -74,20 +110,15 @@ def post(confirm: bool = False) -> None:
     check_channel(yt)
     cfg = SETTINGS["youtube"]
     for i in pending:
-        now = datetime.now(timezone.utc)
-        if datetime.fromisoformat(i["slot"]) < now + timedelta(minutes=10):
-            # Missed its slot: take the next free one instead of posting in a burst.
-            i["slot"] = schedule.next_slot(schedule.slots([x for x in items if x is not i]), now).isoformat()
         i["youtube"] = {"status": "uploading"}
         schedule.save(items)
         body = {
             "snippet": {"title": i["title"], "description": i["description"], "tags": cfg["tags"],
                         "categoryId": cfg["category_id"]},
-            "status": {"privacyStatus": "private", "selfDeclaredMadeForKids": False,
-                       "publishAt": datetime.fromisoformat(i["slot"]).strftime("%Y-%m-%dT%H:%M:%SZ")},
+            "status": _status(i, datetime.now(timezone.utc)),
         }
         media = MediaFileUpload(str(ROOT / i["file"]), chunksize=-1, resumable=True, mimetype="video/mp4")
         video = yt.videos().insert(part="snippet,status", body=body, media_body=media).execute(num_retries=3)
         i["youtube"] = {"status": "done", "id": video["id"], "url": f"https://youtube.com/shorts/{video['id']}"}
         schedule.save(items)
-        print(f"[youtube] scheduled {i['slot']}  {i['youtube']['url']}  {i['title']}")
+        print(f"[youtube] {schedule.local(i)}  {i['youtube']['url']}  {i['title']}")

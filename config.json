@@ -48,11 +48,7 @@
     "max_per_theme": 2
   },
   "schedule": {
-    "timezone": "America/New_York",
-    "window_start_hour": 8,
-    "window_end_hour": 23,
-    "gap_hours": 4,
-    "max_per_day": 3
+    "gap_hours": 2
   },
   "youtube": {
     "channel_id": "UCmpLoVe7Nc_uyQn5-CZNKMg",

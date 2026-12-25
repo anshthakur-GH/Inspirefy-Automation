@@ -1,7 +1,13 @@
 """Command line: python -m inspirefy <command>"""
 import argparse
 import sys
+from datetime import datetime
 
+if sys.stdout is None:  # started by Task Scheduler through pythonw: no console
+    from .config import DATA
+    DATA.mkdir(exist_ok=True)
+    sys.stdout = sys.stderr = open(DATA / "scheduled.log", "a", encoding="utf-8", buffering=1)
+    print(f"--- {datetime.now():%Y-%m-%d %H:%M}")
 for stream in (sys.stdout, sys.stderr):
     stream.reconfigure(encoding="utf-8", errors="replace")
 
@@ -15,13 +21,18 @@ def main() -> int:
     f = sub.add_parser("fetch", help="download and transcribe a video, then prepare the picking prompt")
     f.add_argument("url", help="video URL or local file")
     f.add_argument("--language", help="force a speech language, e.g. en or hi")
-    for name, text in (("pick", "choose the clips"), ("render", "make the vertical videos"),
-                       ("queue", "give rendered clips a posting slot")):
+    for name, text in (("pick", "choose the clips"), ("render", "make the vertical videos")):
         sub.add_parser(name, help=text).add_argument("video_id")
+    u = sub.add_parser("upload", help="post rendered clips to both platforms (preview unless --confirm)")
+    u.add_argument("video_id")
+    u.add_argument("--clips", nargs="+", type=int, help="only these clip numbers")
+    u.add_argument("--confirm", action="store_true")
+    r = sub.add_parser("release", help="publish or schedule clips that are private on YouTube")
+    r.add_argument("--confirm", action="store_true")
     sub.add_parser("status", help="show the queue")
     sub.add_parser("login", help="sign in to YouTube")
     sub.add_parser("check", help="confirm both accounts are connected; posts nothing")
-    post = sub.add_parser("post", help="publish queued clips (preview unless --confirm)")
+    post = sub.add_parser("post", help="retry one platform after a failed upload (preview unless --confirm)")
     post.add_argument("platform", choices=["youtube", "instagram"])
     post.add_argument("--confirm", action="store_true")
     a = p.parse_args()
@@ -39,8 +50,21 @@ def main() -> int:
             picker.pick(a.video_id, source.transcribe(a.video_id))
         elif a.cmd == "render":
             render.render(a.video_id)
-        elif a.cmd == "queue":
-            schedule.add(a.video_id)
+        elif a.cmd == "upload":
+            added = schedule.add(a.video_id, a.clips, dry_run=not a.confirm)
+            if not a.confirm:
+                print("preview only; add --confirm to upload")
+            elif added:
+                failed = False
+                for platform in (youtube, instagram):  # one failing must not stop the other
+                    try:
+                        platform.post(confirm=True)
+                    except Exception as e:
+                        failed = True
+                        print(f"FAILED {platform.__name__}: {e}", file=sys.stderr)
+                return int(failed)
+        elif a.cmd == "release":
+            youtube.release(a.confirm)
         elif a.cmd == "status":
             schedule.show()
         elif a.cmd == "login":

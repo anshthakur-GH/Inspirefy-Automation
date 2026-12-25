@@ -1,10 +1,10 @@
 """Publish Reels from local files through the Instagram API with Facebook Login.
 
-Instagram's API has no "publish at" option, so `post` publishes at most one due
-clip per run; Windows Task Scheduler runs it regularly.
+The API has no scheduling, no drafts, and drops added music on local uploads.
+So one clip per batch is posted here; the user posts the rest from the app.
 """
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 
 import requests
 
@@ -67,14 +67,32 @@ def _wait(container: str) -> None:
     raise RuntimeError("Instagram is still processing the video; the next run will continue")
 
 
+def _upload(item: dict, attempts: int = 3) -> str:
+    """Create an unpublished Reel and send the file; returns its container id.
+
+    Nothing is public at this stage, so retrying cannot create a duplicate post.
+    """
+    video = ROOT / item["file"]
+    for attempt in range(1, attempts + 1):
+        container = _call("POST", f"{GRAPH}/{_user()}/media", data={
+            "media_type": "REELS", "upload_type": "resumable", "caption": item["caption"]})["id"]
+        try:
+            with open(video, "rb") as f:
+                _call("POST", f"{UPLOAD}/{container}", data=f,
+                      headers={"offset": "0", "file_size": str(video.stat().st_size)})
+            return container
+        except RuntimeError as e:
+            if attempt == attempts:
+                raise
+            print(f"[instagram] upload attempt {attempt} failed ({e}); retrying")
+            time.sleep(3)
+
+
 def next_due(items: list, now: datetime):
     """The clip to publish now, or None. An unfinished one always goes first."""
     for i in items:
         if i["instagram"]["status"] == "publishing":
             return i
-    done = [datetime.fromisoformat(i["instagram"]["at"]) for i in items if i["instagram"].get("at")]
-    if done and now - max(done) < timedelta(hours=SETTINGS["schedule"]["gap_hours"]) - timedelta(minutes=30):
-        return None
     due = [i for i in items if i["instagram"]["status"] == "pending" and datetime.fromisoformat(i["slot"]) <= now]
     return min(due, key=lambda i: i["slot"]) if due else None
 
@@ -104,12 +122,7 @@ def post(confirm: bool = False) -> None:
             schedule.save(items)
             raise RuntimeError(f"{item['title']}: {code}. Set its instagram status to pending to retry")
     else:
-        video = ROOT / item["file"]
-        container = _call("POST", f"{GRAPH}/{_user()}/media", data={
-            "media_type": "REELS", "upload_type": "resumable", "caption": item["caption"]})["id"]
-        with open(video, "rb") as f:
-            _call("POST", f"{UPLOAD}/{container}", data=f,
-                  headers={"offset": "0", "file_size": str(video.stat().st_size)})
+        container = _upload(item)
         # Saved before publishing, so a crash resumes this container, never a second post.
         state = item["instagram"] = {"status": "publishing", "container": container}
         schedule.save(items)

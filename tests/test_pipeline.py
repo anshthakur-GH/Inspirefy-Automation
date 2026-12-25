@@ -4,7 +4,6 @@ import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
-from zoneinfo import ZoneInfo
 
 from inspirefy import config, discover, instagram, picker, render, schedule, source, youtube
 
@@ -95,14 +94,32 @@ class Folders(unittest.TestCase):
 
 
 class Schedule(unittest.TestCase):
-    def test_gap_hours_and_daily_cap(self):
-        taken = []
-        for _ in range(12):
+    def test_first_goes_now_then_every_two_hours(self):
+        taken = [NOW - timedelta(hours=1)]  # already out: does not delay a new batch
+        for _ in range(3):
             taken.append(schedule.next_slot(taken, NOW))
-        local = [t.astimezone(ZoneInfo(schedule.CFG["timezone"])) for t in taken]
-        self.assertTrue(all(b - a >= timedelta(hours=4) for a, b in zip(taken, taken[1:])))
-        self.assertTrue(all(8 <= t.hour < 23 for t in local))
-        self.assertLessEqual(max([t.date() for t in local].count(d) for d in {t.date() for t in local}), 3)
+        self.assertEqual(taken[1:], [NOW, NOW + timedelta(hours=2), NOW + timedelta(hours=4)])
+
+    def test_upload_sends_only_first_clip_to_instagram(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "v").mkdir()
+            picks = []
+            for n in range(3):
+                (root / f"{n}.mp4").write_bytes(b"v")
+                picks.append({"start": n, "title": f"T{n}", "file": f"{n}.mp4", "score": 80, "speaker": "", "hook_text": "h"})
+            config.write_json(root / "v" / "meta.json", {"title": "t", "channel": "c", "url": "u"})
+            config.write_json(root / "v" / "picks.json", picks)
+            with mock.patch.object(schedule, "ROOT", root), mock.patch.object(schedule, "WORK", root), \
+                    mock.patch.object(schedule, "QUEUE", root / "q.json"):
+                schedule.add("v", dry_run=True)
+                self.assertEqual(schedule.load(), [])
+                got = schedule.add("v")
+            self.assertEqual([i["instagram"]["status"] for i in got], ["pending", "manual", "manual"])
+            self.assertEqual({i["youtube"]["status"] for i in got}, {"pending"})
+            captions = (root / "instagram_captions.txt").read_text(encoding="utf-8")
+            self.assertNotIn("0.mp4", captions)
+            self.assertIn("2.mp4", captions)
 
 
 def item(slot, **ig):
@@ -111,13 +128,11 @@ def item(slot, **ig):
 
 
 class Posting(unittest.TestCase):
-    def test_instagram_waits_for_slot_and_gap(self):
+    def test_instagram_waits_for_slot(self):
         early = item((NOW - timedelta(hours=1)).isoformat())
         late = item((NOW + timedelta(hours=1)).isoformat())
         self.assertIs(instagram.next_due([late, early], NOW), early)
         self.assertIsNone(instagram.next_due([late], NOW))
-        recent = item((NOW - timedelta(hours=2)).isoformat(), status="done", at=(NOW - timedelta(hours=1)).isoformat())
-        self.assertIsNone(instagram.next_due([recent, early], NOW))
 
     def test_preview_never_touches_the_network(self):
         q = [item((NOW - timedelta(days=1)).isoformat())]
@@ -135,10 +150,39 @@ class Posting(unittest.TestCase):
             calls.append(url)
             return {"status_code": "PUBLISHED"}
         with mock.patch.object(schedule, "load", return_value=q), mock.patch.object(schedule, "save"), \
-                mock.patch.object(instagram, "check_account"), mock.patch.object(instagram, "_call", side_effect=call):
+                mock.patch.object(instagram, "check_account"), \
+                mock.patch.object(instagram, "_call", side_effect=call):
             instagram.post(confirm=True)
         self.assertEqual(q[0]["instagram"]["status"], "done")
         self.assertFalse(any("media_publish" in u for u in calls))
+
+    def test_youtube_publishes_now_or_schedules(self):
+        self.assertEqual(youtube._status({"slot": NOW.isoformat()}, NOW)["privacyStatus"], "public")
+        later = youtube._status({"slot": (NOW + timedelta(hours=2)).isoformat()}, NOW)
+        self.assertEqual((later["privacyStatus"], later["publishAt"]), ("private", "2026-01-05T17:00:00Z"))
+
+    def test_manual_mode_never_posts_to_instagram(self):
+        q = [item((NOW - timedelta(days=1)).isoformat(), status="manual")]
+        with mock.patch.object(instagram, "_call", side_effect=AssertionError), \
+                mock.patch.object(schedule, "load", return_value=q):
+            instagram.post(confirm=True)
+
+    def test_failed_upload_retries_with_a_fresh_container(self):
+        ids, uploads = iter("ABC"), []
+
+        def call(method, url, **kw):
+            if url.endswith("/media"):
+                return {"id": next(ids)}
+            uploads.append(url[-1])
+            if len(uploads) < 3:
+                raise RuntimeError("Request processing failed")
+            return {"success": True}
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "c.mp4").write_bytes(b"v")
+            with mock.patch.object(instagram, "ROOT", Path(tmp)), mock.patch.object(instagram, "_user", return_value="1"), \
+                    mock.patch.object(instagram, "_call", side_effect=call), mock.patch.object(instagram.time, "sleep"):
+                self.assertEqual(instagram._upload({"file": "c.mp4", "caption": ""}), "C")
+        self.assertEqual(uploads, ["A", "B", "C"])
 
     def test_wrong_youtube_channel_is_refused(self):
         cfg = copy.deepcopy(youtube.SETTINGS)

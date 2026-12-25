@@ -1,6 +1,6 @@
 """One queue for both platforms: every clip gets a slot and goes to each once."""
 from datetime import datetime, timedelta, timezone
-from zoneinfo import ZoneInfo
+from pathlib import Path
 
 from .config import DATA, ROOT, SETTINGS, WORK, read_json, write_json
 
@@ -17,26 +17,18 @@ def save(items: list) -> None:
 
 
 def next_slot(taken: list, now: datetime) -> datetime:
-    """First time after every taken slot that respects gap, hours and daily cap."""
-    tz = ZoneInfo(CFG["timezone"])
-    slot = now + timedelta(minutes=30)
-    if taken:
-        slot = max(slot, max(taken) + timedelta(hours=CFG["gap_hours"]))
-    while True:
-        local = slot.astimezone(tz)
-        opening = local.replace(hour=CFG["window_start_hour"], minute=0, second=0, microsecond=0)
-        if local < opening:
-            slot = opening.astimezone(timezone.utc)
-            continue
-        same_day = sum(t.astimezone(tz).date() == local.date() for t in taken)
-        if local.hour >= CFG["window_end_hour"] or same_day >= CFG["max_per_day"]:
-            slot = (opening + timedelta(days=1)).astimezone(timezone.utc)
-            continue
-        return slot.astimezone(timezone.utc).replace(microsecond=0)
+    """Now, or one gap after the last clip that is still waiting to go out."""
+    waiting = [t for t in taken if t >= now]
+    slot = max(waiting) + timedelta(hours=CFG["gap_hours"]) if waiting else now
+    return slot.replace(microsecond=0)
 
 
 def slots(items: list) -> list:
     return [datetime.fromisoformat(i["slot"]) for i in items]
+
+
+def local(item: dict) -> str:
+    return f"{datetime.fromisoformat(item['slot']).astimezone():%b %d %I:%M %p}"
 
 
 def _credit(clip: dict, meta: dict) -> str:
@@ -52,15 +44,25 @@ def _join(*parts) -> str:
     return "\n\n".join(p for p in parts if p)
 
 
-def add(vid: str) -> list:
+def add(vid: str, only=None, dry_run: bool = False) -> list:
+    """Queue rendered clips, a gap apart. `only`: clip numbers.
+
+    YouTube gets all of them. Instagram has no scheduling, so only the first
+    clip is posted there; the rest are left for the user to post from the app.
+    """
     folder = WORK / vid
-    meta, picks = read_json(folder / "meta.json"), read_json(folder / "picks.json", [])
+    meta, picks = read_json(folder / "meta.json"), read_json(folder / "picks.json")
+    if not meta or not picks:
+        raise RuntimeError(f"no clips found for {vid}: run `fetch`, `pick` and `render` first")
     items = load()
     known = {i["id"] for i in items}
     titles = {i["title"].lower() for i in items}
     yt, ig = SETTINGS["youtube"], SETTINGS["instagram"]
     added = []
-    for clip in picks:
+    current = datetime.now(timezone.utc).replace(microsecond=0)
+    for number, clip in enumerate(picks, 1):
+        if only and number not in only:
+            continue
         key = f"{vid}:{clip['start']}"
         if key in known or clip["title"].lower() in titles:
             print(f"[queue] skip, already queued: {clip['title']}")
@@ -71,22 +73,36 @@ def add(vid: str) -> list:
         credit = _credit(clip, meta)
         item = {
             "id": key, "file": clip["file"], "title": clip["title"], "score": clip["score"],
-            "slot": next_slot(slots(items), datetime.now(timezone.utc)).isoformat(),
+            "slot": next_slot(slots(items), current).isoformat(),
             "description": _join(clip["hook_text"], credit, meta.get("url"), yt["footer"], " ".join(yt["hashtags"])),
             "caption": _join(clip["title"], credit, ig["footer"], " ".join(ig["hashtags"])),
-            "youtube": {"status": "pending"}, "instagram": {"status": "pending"},
+            "youtube": {"status": "pending"}, "instagram": {"status": "manual" if added else "pending"},
         }
         items.append(item)
         titles.add(item["title"].lower())
         added.append(item)
-        print(f"[queue] {item['slot']}  {item['title']}")
-    save(items)
+        print(f"[queue] {local(item)}  youtube{'' if item['instagram']['status'] == 'manual' else ' + instagram'}  {item['title']}")
+    if not dry_run:
+        save(items)
+        write_captions(items, added)
     return added
+
+
+def write_captions(items: list, added: list) -> None:
+    """Ready-to-paste captions, in one file per clips folder."""
+    for folder in {(ROOT / i["file"]).parent for i in added}:
+        path = folder / "instagram_captions.txt"
+        line = "=" * 60
+        path.write_text("\n\n".join(
+            f"{line}\n{Path(i['file']).name}\n{line}\n{i['caption']}"
+            for i in items if (ROOT / i["file"]).parent == folder and i["instagram"]["status"] == "manual"
+        ) + "\n", encoding="utf-8")
+        print(f"[queue] Instagram captions: {path}")
 
 
 def show() -> None:
     items = load()
     if not items:
         print("queue is empty")
-    for i in items:
-        print(f"{i['slot']}  youtube={i['youtube']['status']:<10} instagram={i['instagram']['status']:<10} {i['title']}")
+    for n, i in enumerate(items, 1):
+        print(f"{n}. {local(i)}  youtube={i['youtube']['status']:<10} instagram={i['instagram']['status']:<10} {i['title']}")

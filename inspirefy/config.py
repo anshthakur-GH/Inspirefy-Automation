@@ -10,8 +10,8 @@ ROOT = Path(__file__).resolve().parent.parent
 load_dotenv(ROOT / ".env")
 
 MEDIA = ROOT / "clips_generated"  # <date>/original and <date>/clips
-WORK = ROOT / "work"        # transcripts and picks, one folder per source video
 DATA = ROOT / "data"        # queue + discovery results
+WORK = DATA / "videos"      # transcript and picks, one folder per source video
 SECRETS = ROOT / "secrets"
 
 SETTINGS = json.loads((ROOT / "config.json").read_text(encoding="utf-8"))
